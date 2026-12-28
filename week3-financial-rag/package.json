@@ -1,0 +1,22 @@
+{
+  "name": "finlens-financial-rag",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FinLens 新能源汽车财报智能问答知识库",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "next": "^16.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "lucide-react": "^0.468.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "engines": {
+    "node": "22.x"
+  }
+}
