@@ -1,4 +1,4 @@
-import fitz
+import pdfplumber
 import re
 import json
 import csv
@@ -133,15 +133,15 @@ def parse_report(report, chunk_file, table_file):
     chunk_count = 0
     errors = 0
 
-    with fitz.open(pdf_path) as doc:
+    with pdfplumber.open(pdf_path) as doc:
 
-        total_pages = len(doc)
+        total_pages = len(doc.pages)
 
-        for page_number, page in enumerate(doc, 1):
+        for page_number, page in enumerate(doc.pages, 1):
 
             # 提取当前页面文字
             text = clean_text(
-                page.get_text("text", sort=True)
+                page.extract_text() or ""
             )
 
             # 获取章节信息
@@ -189,7 +189,9 @@ def parse_report(report, chunk_file, table_file):
                 tables = page.find_tables()
 
                 for table_index, table in enumerate(
-                    tables.tables, 1
+            page.close()
+
+            if page_number % 50 == 0:
                 ):
 
                     raw_rows = table.extract()
