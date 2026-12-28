@@ -9,14 +9,14 @@ permissions:
 jobs:
   build-knowledge-base:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     steps:
       - name: 1. 启动财报知识库任务
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: 2. 配置 Python 环境
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -30,25 +30,80 @@ jobs:
         run: |
           python -u download.py
 
-      - name: 5. 检查财报下载结果
+      - name: 5. 提取文字、还原表格、知识库切块
         working-directory: week3-financial-rag
         run: |
-          echo "========== 财报文件列表 =========="
-          ls -lh data/reports/
+          python -u parse_pdf.py
 
-          echo "========== 财报数量 =========="
-          find data/reports -name "*.pdf" | wc -l
+      - name: 6. 检查知识库处理结果
+        working-directory: week3-financial-rag
+        run: |
+          echo "========== 知识库文件 =========="
+          ls -lh data/processed/
 
-          echo "========== 文件总大小 =========="
-          du -sh data/reports/
+          echo "========== 各公司解析统计 =========="
+          cat data/processed/statistics.csv
 
-          echo "========== 财报来源清单 =========="
-          cat data/reports_manifest.csv
+          echo "========== 知识库数据块数量 =========="
+          wc -l data/processed/chunks.jsonl
 
-      - name: 6. 保存全部财报文件
-        uses: actions/upload-artifact@v4
+          echo "========== 表格数量 =========="
+          wc -l data/processed/tables.jsonl
+
+      - name: 7. 生成运行结果摘要
+        working-directory: week3-financial-rag
+        run: |
+          python - <<'PY'
+          import csv
+          import os
+
+          with open(
+              "data/processed/statistics.csv",
+              encoding="utf-8-sig"
+          ) as f:
+              rows = list(csv.DictReader(f))
+
+          with open(
+              os.environ["GITHUB_STEP_SUMMARY"],
+              "a",
+              encoding="utf-8"
+          ) as f:
+
+              print("# FinLens 财报知识库处理结果", file=f)
+              print("", file=f)
+
+              print(f"- 公司数量：{len(rows)} 家", file=f)
+              print(f"- 财报页数：{sum(int(r['pages']) for r in rows)} 页", file=f)
+              print(f"- 表格数量：{sum(int(r['tables']) for r in rows)} 个", file=f)
+              print(f"- 知识库数据块：{sum(int(r['total_chunks']) for r in rows)} 个", file=f)
+              print(f"- 表格解析异常页数：{sum(int(r['table_errors']) for r in rows)}", file=f)
+
+              print("", file=f)
+              print("| 公司 | 页数 | 正文块 | 表格 | 总数据块 | 异常页 |", file=f)
+              print("|---|---:|---:|---:|---:|---:|", file=f)
+
+              for r in rows:
+                  print(
+                      f"| {r['company']} | {r['pages']} | "
+                      f"{r['text_chunks']} | {r['tables']} | "
+                      f"{r['total_chunks']} | {r['table_errors']} |",
+                      file=f
+                  )
+          PY
+
+      - name: 8. 保存原始财报
+        uses: actions/upload-artifact@v6
         with:
           name: FinLens-2025-Reports
-          path: week3-financial-rag/data/
+          path: week3-financial-rag/data/reports/
+          retention-days: 30
+
+      - name: 9. 保存知识库处理结果
+        uses: actions/upload-artifact@v6
+        with:
+          name: FinLens-Knowledge-Base
+          path: |
+            week3-financial-rag/data/processed/
+            week3-financial-rag/data/reports_manifest.csv
           if-no-files-found: error
           retention-days: 30
