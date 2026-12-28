@@ -1,0 +1,150 @@
+name: Week3 - FinLens 混合索引构建
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: 1. 获取项目代码
+        uses: actions/checkout@v5
+
+      - name: 2. 配置 Node.js 环境
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: 3. 读取之前生成的财报知识库
+        uses: actions/download-artifact@v5
+        with:
+          name: FinLens-Knowledge-Base
+          path: week3-financial-rag/data
+          github-token: ${{ github.token }}
+          run-id: 52383755608
+
+      - name: 4. 检查知识库数据
+        working-directory: week3-financial-rag
+        run: |
+          echo "========== 知识库文件 =========="
+          ls -lh data/processed/
+
+          echo "========== 数据块数量 =========="
+          wc -l data/processed/chunks.jsonl
+
+          echo "========== 财报统计 =========="
+          cat data/processed/statistics.csv
+
+          test -s data/processed/chunks.jsonl
+
+      - name: 5. 安装中文向量模型依赖
+        working-directory: week3-financial-rag
+        run: |
+          npm init -y
+          npm install @huggingface/transformers@3.7.2
+
+      - name: 6. 构建向量索引和BM25索引
+        working-directory: week3-financial-rag
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          node build_index.mjs
+
+      - name: 7. 检查索引完整性
+        working-directory: week3-financial-rag
+        run: |
+          echo "========== 索引文件 =========="
+          ls -lh indexes/
+
+          echo "========== 知识库信息 =========="
+          cat indexes/metadata.json
+
+          test -s indexes/documents.json
+          test -s indexes/vectors.bin
+          test -s indexes/bm25.json
+          test -s indexes/metadata.json
+
+          echo "所有索引文件已生成"
+
+      - name: 8. 生成知识库构建报告
+        working-directory: week3-financial-rag
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          folder = Path("indexes")
+
+          with open(
+              folder / "metadata.json",
+              encoding="utf-8"
+          ) as file:
+              meta = json.load(file)
+
+          with open(
+              os.environ["GITHUB_STEP_SUMMARY"],
+              "a",
+              encoding="utf-8"
+          ) as f:
+
+              print("# FinLens 财报知识库构建报告", file=f)
+              print("", file=f)
+
+              print("## 一、知识库统计", file=f)
+              print("", file=f)
+
+              print("| 指标 | 结果 |", file=f)
+              print("|---|---|", file=f)
+
+              print(f"| 财报年度 | {meta['year']} |", file=f)
+              print(f"| 上市公司数量 | {meta['companyCount']} |", file=f)
+              print(f"| 知识库数据块 | {meta['documentCount']} |", file=f)
+              print(f"| 向量模型 | {meta['model']} |", file=f)
+              print(f"| 向量维度 | {meta['dimension']} |", file=f)
+              print(f"| BM25关键词数量 | {meta['keywordCount']} |", file=f)
+
+              print("", file=f)
+              print("## 二、索引文件", file=f)
+              print("", file=f)
+
+              print("| 文件名称 | 文件大小 |", file=f)
+              print("|---|---:|", file=f)
+
+              for path in sorted(folder.iterdir()):
+                  size = path.stat().st_size / 1024 / 1024
+                  print(
+                      f"| {path.name} | {size:.2f} MB |",
+                      file=f
+                  )
+
+              print("", file=f)
+              print("## 三、已收录公司", file=f)
+              print("", file=f)
+
+              print("、".join(meta["companies"]), file=f)
+
+              print("", file=f)
+              print("## 四、构建状态", file=f)
+              print("", file=f)
+
+              print("- ✅ 财报数据加载完成", file=f)
+              print("- ✅ BM25倒排索引构建完成", file=f)
+              print("- ✅ 中文语义向量生成完成", file=f)
+              print("- ✅ 原文及引用信息保存完成", file=f)
+              print("- ✅ 索引文件生成完成", file=f)
+          PY
+
+      - name: 9. 保存混合检索索引
+        uses: actions/upload-artifact@v6
+        with:
+          name: FinLens-Hybrid-Index
+          path: week3-financial-rag/indexes/
+          if-no-files-found: error
+          retention-days: 30
