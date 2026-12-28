@@ -1,0 +1,179 @@
+name: Week3 - 保存财报知识库索引
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish-index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: 1. 获取项目代码
+        uses: actions/checkout@v5
+
+      - name: 2. 下载已生成的混合检索索引
+        uses: actions/download-artifact@v5
+        with:
+          name: FinLens-Hybrid-Index
+          path: week3-financial-rag/indexes
+          github-token: ${{ github.token }}
+          run-id: 52387459455
+
+      - name: 3. 检查索引文件
+        working-directory: week3-financial-rag
+        run: |
+          echo "========== 索引文件 =========="
+          ls -lh indexes/
+
+          echo "========== 知识库信息 =========="
+          cat indexes/metadata.json
+
+          test -s indexes/documents.json
+          test -s indexes/vectors.bin
+          test -s indexes/bm25.json
+          test -s indexes/metadata.json
+
+      - name: 4. 校验并压缩知识库
+        working-directory: week3-financial-rag
+        run: |
+          python - <<'PY'
+          import json
+          import gzip
+          import shutil
+          from pathlib import Path
+
+          folder = Path("indexes")
+
+          meta = json.loads(
+              (folder / "metadata.json").read_text(
+                  encoding="utf-8"
+              )
+          )
+
+          documents = json.loads(
+              (folder / "documents.json").read_text(
+                  encoding="utf-8"
+              )
+          )
+
+          bm25 = json.loads(
+              (folder / "bm25.json").read_text(
+                  encoding="utf-8"
+              )
+          )
+
+          count = meta["documentCount"]
+          dimension = meta["dimension"]
+
+          assert meta["companyCount"] == 12
+          assert len(documents) == count
+          assert bm25["totalDocuments"] == count
+
+          vector_size = (
+              folder / "vectors.bin"
+          ).stat().st_size
+
+          assert vector_size == count * dimension * 4
+
+          print("公司数量：", meta["companyCount"])
+          print("知识块数量：", count)
+          print("向量维度：", dimension)
+          print("关键词数量：", meta["keywordCount"])
+
+          for name in [
+              "documents.json",
+              "bm25.json",
+              "vectors.bin"
+          ]:
+              source = folder / name
+              target = folder / (name + ".gz")
+
+              with source.open("rb") as src:
+                  with gzip.open(
+                      target,
+                      "wb",
+                      compresslevel=6
+                  ) as dst:
+                      shutil.copyfileobj(src, dst)
+
+              size = target.stat().st_size / 1024 / 1024
+
+              print(f"{target.name}: {size:.2f} MB")
+
+              if size >= 95:
+                  raise ValueError(
+                      f"{name} 文件过大"
+                  )
+
+          print("✅ 知识库校验及压缩完成")
+          PY
+
+      - name: 5. 保存索引到GitHub仓库
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add week3-financial-rag/indexes/documents.json.gz
+          git add week3-financial-rag/indexes/bm25.json.gz
+          git add week3-financial-rag/indexes/vectors.bin.gz
+          git add week3-financial-rag/indexes/metadata.json
+
+          if git diff --cached --quiet; then
+            echo "知识库文件已经存在，无需更新"
+          else
+            git commit -m "保存FinLens财报混合检索索引"
+            git push origin HEAD:main
+          fi
+
+      - name: 6. 生成保存结果报告
+        working-directory: week3-financial-rag
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          folder = Path("indexes")
+
+          meta = json.loads(
+              (folder / "metadata.json").read_text(
+                  encoding="utf-8"
+              )
+          )
+
+          with open(
+              os.environ["GITHUB_STEP_SUMMARY"],
+              "a",
+              encoding="utf-8"
+          ) as f:
+
+              print("# FinLens 知识库保存成功", file=f)
+              print("", file=f)
+
+              print("| 指标 | 数值 |", file=f)
+              print("|---|---:|", file=f)
+
+              print(f"| 公司数量 | {meta['companyCount']} |", file=f)
+              print(f"| 数据块数量 | {meta['documentCount']} |", file=f)
+              print(f"| 向量维度 | {meta['dimension']} |", file=f)
+              print(f"| 关键词数量 | {meta['keywordCount']} |", file=f)
+
+              print("", file=f)
+              print("## 知识库文件", file=f)
+              print("", file=f)
+
+              for path in sorted(folder.glob("*.gz")):
+                  size = path.stat().st_size / 1024 / 1024
+                  print(
+                      f"- {path.name}：{size:.2f} MB",
+                      file=f
+                  )
+
+              print("", file=f)
+              print("✅ 已保存至 GitHub 仓库", file=f)
+          PY
