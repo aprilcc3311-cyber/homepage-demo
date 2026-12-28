@@ -1,0 +1,27 @@
+{
+  "project": "FinLens",
+  "year": 2025,
+  "model": "Xenova/bge-small-zh-v1.5",
+  "dtype": "q8",
+  "pooling": "cls",
+  "normalized": true,
+  "dimension": 512,
+  "documentCount": 10800,
+  "companyCount": 12,
+  "companies": [
+    "比亚迪",
+    "上汽集团",
+    "长城汽车",
+    "长安汽车",
+    "广汽集团",
+    "宁德时代",
+    "亿纬锂能",
+    "国轩高科",
+    "赣锋锂业",
+    "天齐锂业",
+    "三花智控",
+    "拓普集团"
+  ],
+  "keywordCount": 113517,
+  "createdAt": "2026-12-28T21:26:20.927Z"
+}
