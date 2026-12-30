@@ -2,7 +2,9 @@ name: AI Star Monitor
 
 on:
   schedule:
-    - cron: '0 9 * * *'
+    # 每5分钟自动触发一次，临时用于录屏
+    - cron: '*/5 * * * *'
+
   workflow_dispatch:
 
 permissions:
